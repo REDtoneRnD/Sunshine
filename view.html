@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+<meta name="robots" content="noindex">
+<title>Sunshine Hampers catalogue</title>
+<!--
+  Catalogue viewer for the Sunshine Hampers chatbot.
+
+  Link:  view.html?file=<PDF file name in this folder>
+         e.g. view.html?file=Catalogue%20CNY2027%20-%20MY.pdf
+
+  Only opens PDF files from this same folder: a name with a slash, "..",
+  or a full web address is refused, so the page can't be used to show
+  other people's files under the Sunshine name.
+
+  Pages are drawn by PDF.js (Mozilla's PDF viewer), so the preview looks the
+  same on iPhone, Android, desktop and in Instagram / Messenger's own browser.
+-->
+<style>
+  :root { --bg: #f3f4f6; --bar: #ffffff; --ink: #111827; --muted: #4b5563; --accent: #b45309; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--bar); border-bottom: 1px solid #e5e7eb;
+    display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+  #title { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pageinfo { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  #download { display: none; align-items: center; gap: 6px; text-decoration: none; color: #fff; background: var(--accent);
+    font-size: 14px; font-weight: 600; padding: 9px 14px; border-radius: 999px; min-height: 40px; white-space: nowrap; }
+  #download:focus-visible { outline: 3px solid #fcd34d; outline-offset: 2px; }
+  #status { max-width: 420px; margin: 18vh auto 0; padding: 0 24px; text-align: center; color: var(--muted); font-size: 15px; line-height: 1.5; }
+  #bar { height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; margin: 14px 0 6px; }
+  #bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #pages { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 8px 40px; }
+  .page { position: relative; width: 100%; max-width: 900px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  .page canvas { display: block; width: 100%; height: 100%; }
+  .error { color: #991b1b; }
+  @media (prefers-reduced-motion: reduce) { #bar > div { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Catalogue</h1>
+  <span id="pageinfo" aria-live="polite"></span>
+  <a id="download" href="#" download>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+    Download
+  </a>
+</header>
+<main>
+  <div id="status" role="status">
+    <div id="statustext">Opening catalogue…</div>
+    <div id="bar" aria-hidden="true"><div></div></div>
+    <div id="statusdetail"></div>
+  </div>
+  <div id="pages"></div>
+</main>
+
+<script type="module">
+import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.min.mjs";
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.worker.min.mjs";
+
+const $ = (id) => document.getElementById(id);
+const statusBox = $("status"), statusText = $("statustext"), statusDetail = $("statusdetail");
+const barFill = document.querySelector("#bar > div");
+const pagesBox = $("pages");
+
+function fail(msg) {
+  statusText.textContent = msg;
+  statusText.className = "error";
+  statusDetail.textContent = "";
+  $("bar").style.display = "none";
+  if (missingFile) $("download").style.display = "none";
+}
+let missingFile = false;
+
+// --- Which file: a PDF name from this folder only -------------------------
+const name = (new URLSearchParams(location.search).get("file") || "").trim();
+const safe = /^[^\/\\:?#%<>"]+\.pdf$/i.test(name) && !name.includes("..");
+if (!safe) {
+  fail("This catalogue link is not valid. Please ask us for the catalogue again.");
+  throw new Error("bad file name");
+}
+const fileUrl = new URL(encodeURIComponent(name), location.href).href;
+const label = name.replace(/\.pdf$/i, "").replace(/[_]+/g, " ");
+document.title = label + " · Sunshine Hampers";
+$("title").textContent = label;
+const dl = $("download");
+dl.href = fileUrl;
+dl.setAttribute("download", name);
+dl.style.display = "inline-flex";
+
+// --- Load ------------------------------------------------------------------
+const mb = (n) => (n / 1048576).toFixed(1) + " MB";
+let pdf;
+try {
+  const task = pdfjsLib.getDocument({ url: fileUrl, isEvalSupported: false });
+  task.onProgress = ({ loaded, total }) => {
+    if (total) {
+      barFill.style.width = Math.min(100, (loaded / total) * 100) + "%";
+      statusDetail.textContent = mb(loaded) + " of " + mb(total);
+    } else {
+      statusDetail.textContent = mb(loaded);
+    }
+  };
+  pdf = await task.promise;
+} catch (e) {
+  const missing = e && (e.name === "MissingPDFException" || e.status === 404);
+  missingFile = missing;
+  fail(missing
+    ? "This catalogue is no longer available. Please ask us for the latest one."
+    : "The catalogue could not be opened. Please check your connection and try again, or tap Download.");
+  throw e;
+}
+statusBox.remove();
+
+// --- Pages: placeholders first, draw each one when it comes near the screen --
+const total = pdf.numPages;
+const first = await pdf.getPage(1);
+const ratio = first.getViewport({ scale: 1 }).height / first.getViewport({ scale: 1 }).width;
+const slots = [];
+for (let n = 1; n <= total; n++) {
+  const div = document.createElement("div");
+  div.className = "page";
+  div.style.aspectRatio = "1 / " + ratio;
+  div.dataset.n = n;
+  div.setAttribute("role", "img");
+  div.setAttribute("aria-label", "Page " + n + " of " + total);
+  pagesBox.appendChild(div);
+  slots.push(div);
+}
+
+const drawn = new Map(); // page number -> canvas
+async function draw(div) {
+  const n = +div.dataset.n;
+  if (drawn.has(n)) return;
+  drawn.set(n, null);
+  const page = n === 1 ? first : await pdf.getPage(n);
+  const base = page.getViewport({ scale: 1 });
+  div.style.aspectRatio = base.width + " / " + base.height;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const scale = (div.clientWidth * dpr) / base.width;
+  const vp = page.getViewport({ scale });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.floor(vp.width);
+  canvas.height = Math.floor(vp.height);
+  await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+  if (!drawn.has(n)) return; // released while drawing
+  div.replaceChildren(canvas);
+  drawn.set(n, canvas);
+}
+function release(div) {
+  const n = +div.dataset.n;
+  const c = drawn.get(n);
+  if (c) { c.width = 0; c.height = 0; div.replaceChildren(); }
+  drawn.delete(n);
+}
+
+// Draw pages within ~2 screens; free pages far away so big catalogues don't run phones out of memory.
+const near = new IntersectionObserver((entries) => {
+  for (const e of entries) e.isIntersecting ? draw(e.target) : release(e.target);
+}, { rootMargin: "200% 0px" });
+slots.forEach((d) => near.observe(d));
+
+// Page counter
+const info = $("pageinfo");
+info.textContent = "1 / " + total;
+const seen = new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) info.textContent = e.target.dataset.n + " / " + total;
+}, { rootMargin: "-45% 0px -45% 0px" });
+slots.forEach((d) => seen.observe(d));
+
+// Redraw sharper after rotating the phone
+let lastW = pagesBox.clientWidth;
+addEventListener("resize", () => {
+  if (Math.abs(pagesBox.clientWidth - lastW) < 40) return;
+  lastW = pagesBox.clientWidth;
+  for (const d of slots) if (drawn.get(+d.dataset.n)) { release(d); draw(d); }
+});
+</script>
+<noscript><p style="text-align:center;margin-top:20vh">Please open this link in your phone's browser to see the catalogue.</p></noscript>
+</body>
+</html>
